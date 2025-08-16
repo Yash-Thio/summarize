@@ -1,103 +1,241 @@
-import Image from "next/image";
+"use client";
+
+import { useState, FormEvent } from "react";
 
 export default function Home() {
-  return (
-    <div className="font-sans grid grid-rows-[20px_1fr_20px] items-center justify-items-center min-h-screen p-8 pb-20 gap-16 sm:p-20">
-      <main className="flex flex-col gap-[32px] row-start-2 items-center sm:items-start">
-        <Image
-          className="dark:invert"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={180}
-          height={38}
-          priority
-        />
-        <ol className="font-mono list-inside list-decimal text-sm/6 text-center sm:text-left">
-          <li className="mb-2 tracking-[-.01em]">
-            Get started by editing{" "}
-            <code className="bg-black/[.05] dark:bg-white/[.06] font-mono font-semibold px-1 py-0.5 rounded">
-              app/page.tsx
-            </code>
-            .
-          </li>
-          <li className="tracking-[-.01em]">
-            Save and see your changes instantly.
-          </li>
-        </ol>
+  const [file, setFile] = useState<File | null>(null);
+  const [prompt, setPrompt] = useState("");
+  const [summary, setSummary] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [recipients, setRecipients] = useState("");
+  const [emailSubject, setEmailSubject] = useState("Meeting Summary");
+  const [sending, setSending] = useState(false);
+  const [sendResult, setSendResult] = useState<string | null>(null);
 
-        <div className="flex gap-4 items-center flex-col sm:flex-row">
-          <a
-            className="rounded-full border border-solid border-transparent transition-colors flex items-center justify-center bg-foreground text-background gap-2 hover:bg-[#383838] dark:hover:bg-[#ccc] font-medium text-sm sm:text-base h-10 sm:h-12 px-4 sm:px-5 sm:w-auto"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={20}
-              height={20}
-            />
-            Deploy now
-          </a>
-          <a
-            className="rounded-full border border-solid border-black/[.08] dark:border-white/[.145] transition-colors flex items-center justify-center hover:bg-[#f2f2f2] dark:hover:bg-[#1a1a1a] hover:border-transparent font-medium text-sm sm:text-base h-10 sm:h-12 px-4 sm:px-5 w-full sm:w-auto md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Read our docs
-          </a>
+  async function handleSubmit(e: FormEvent) {
+    e.preventDefault();
+    setError(null);
+    setSummary("");
+
+    if (!file) {
+      setError("Please select a .txt file.");
+      return;
+    }
+    if (!prompt.trim()) {
+      setError("Please enter a prompt.");
+      return;
+    }
+
+    const formData = new FormData();
+    formData.append("file", file);
+    formData.append("prompt", prompt);
+
+    try {
+      setLoading(true);
+      const res = await fetch("/api/summarize", {
+        method: "POST",
+        body: formData,
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data.error || `Request failed (${res.status})`);
+      }
+      const data = (await res.json()) as { summary?: string; error?: string };
+      if (data.error) throw new Error(data.error);
+      setSummary(data.summary || "No summary returned.");
+    } catch (err: unknown) {
+      if (err instanceof Error) {
+        setError(err.message || "Unexpected error");
+      } else {
+        setError("Unexpected error");
+      }
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function handleSendEmail() {
+    setSendResult(null);
+    if (!summary.trim()) {
+      setSendResult("No summary to send");
+      return;
+    }
+    if (!recipients.trim()) {
+      setSendResult("Enter at least one recipient email address");
+      return;
+    }
+    try {
+      setSending(true);
+      const res = await fetch("/api/send-summary", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          to: recipients,
+          subject: emailSubject,
+          summary,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.error || `Send failed (${res.status})`);
+      }
+      setSendResult(`Sent to: ${(data.sent || []).join(", ")}`);
+    } catch (e: unknown) {
+      setSendResult(e instanceof Error ? e.message : "Failed to send email");
+    } finally {
+      setSending(false);
+    }
+  }
+
+  return (
+    <div
+      style={{
+        minHeight: "100vh",
+        display: "flex",
+        flexDirection: "column",
+        gap: "1.5rem",
+        padding: "2rem",
+        maxWidth: 800,
+        margin: "0 auto",
+        fontFamily: "system-ui, sans-serif",
+      }}
+    >
+      <h1>Meeting Transcript Summarizer</h1>
+      <form
+        onSubmit={handleSubmit}
+        style={{ display: "flex", flexDirection: "column", gap: "1rem" }}
+      >
+        <div>
+          <label style={{ display: "block", fontWeight: 600, marginBottom: 4 }}>
+            Transcript (.txt)
+          </label>
+          <input
+            type="file"
+            accept="text/plain,.txt"
+            onChange={(e) => {
+              const f = e.target.files?.[0] || null;
+              setFile(f);
+            }}
+          />
+          {file && (
+            <small style={{ display: "block", marginTop: 4 }}>
+              {file.name} ({Math.round(file.size / 1024)} KB)
+            </small>
+          )}
         </div>
-      </main>
-      <footer className="row-start-3 flex gap-[24px] flex-wrap items-center justify-center">
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="/file.svg"
-            alt="File icon"
-            width={16}
-            height={16}
+        <div>
+          <label style={{ display: "block", fontWeight: 600, marginBottom: 4 }}>
+            Custom Prompt
+          </label>
+          <textarea
+            value={prompt}
+            onChange={(e) => setPrompt(e.target.value)}
+            rows={4}
+            style={{ width: "100%", padding: 8, fontFamily: "inherit" }}
+            placeholder="e.g. Summarize in bullet points focusing on action items and owners"
           />
-          Learn
-        </a>
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
+        </div>
+        <button
+          type="submit"
+          disabled={loading}
+          style={{
+            padding: "0.75rem 1rem",
+            fontWeight: 600,
+            cursor: loading ? "not-allowed" : "pointer",
+          }}
         >
-          <Image
-            aria-hidden
-            src="/window.svg"
-            alt="Window icon"
-            width={16}
-            height={16}
+          {loading ? "Generating..." : "Generate Summary"}
+        </button>
+      </form>
+
+      {error && (
+        <div style={{ color: "#b00020", fontSize: 14 }} role="alert">
+          {error}
+        </div>
+      )}
+
+      {summary && (
+        <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+          <h2 style={{ margin: 0 }}>Editable Summary</h2>
+          <textarea
+            value={summary}
+            onChange={(e) => setSummary(e.target.value)}
+            rows={16}
+            style={{
+              width: "100%",
+              padding: 12,
+              fontFamily: "monospace",
+              lineHeight: 1.4,
+            }}
           />
-          Examples
-        </a>
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://nextjs.org?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="/globe.svg"
-            alt="Globe icon"
-            width={16}
-            height={16}
-          />
-          Go to nextjs.org →
-        </a>
-      </footer>
+          <div
+            style={{
+              borderTop: "1px solid #ddd",
+              paddingTop: 12,
+              display: "flex",
+              flexDirection: "column",
+              gap: 12,
+            }}
+          >
+            <h3 style={{ margin: 0 }}>Share via Email</h3>
+            <label style={{ fontSize: 14, fontWeight: 600 }}>
+              Recipients
+              <textarea
+                value={recipients}
+                onChange={(e) => setRecipients(e.target.value)}
+                rows={2}
+                placeholder="alice@example.com, bob@example.com"
+                style={{
+                  width: "100%",
+                  marginTop: 4,
+                  padding: 8,
+                  fontFamily: "inherit",
+                }}
+              />
+              <small style={{ opacity: 0.7 }}>
+                Separate multiple emails with commas, semicolons, or new lines.
+              </small>
+            </label>
+            <label style={{ fontSize: 14, fontWeight: 600 }}>
+              Subject
+              <input
+                type="text"
+                value={emailSubject}
+                onChange={(e) => setEmailSubject(e.target.value)}
+                style={{
+                  width: "100%",
+                  marginTop: 4,
+                  padding: 8,
+                  fontFamily: "inherit",
+                }}
+              />
+            </label>
+            <button
+              type="button"
+              onClick={handleSendEmail}
+              disabled={sending}
+              style={{
+                padding: "0.6rem 1rem",
+                fontWeight: 600,
+                cursor: sending ? "not-allowed" : "pointer",
+              }}
+            >
+              {sending ? "Sending..." : "Send Summary Email"}
+            </button>
+            {sendResult && (
+              <div
+                style={{
+                  fontSize: 13,
+                  color: sendResult.startsWith("Sent") ? "#0a7a0a" : "#b00020",
+                }}
+              >
+                {sendResult}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }
